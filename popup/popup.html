@@ -1,11 +1,60 @@
 <!DOCTYPE html>
-<html>
-<body>
-  <h3>Save Credentials</h3>
-  <input id="username" placeholder="Username"><br>
-  <input id="password" type="password" placeholder="Password"><br>
-  <button id="save">Save</button>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Secure Password Manager</title>
+<link rel="stylesheet" href="popup.css">
+<script src="popup.js" defer></script>
+</head>
 
-  <script src="popup.js"></script>
+<body>
+
+<div class="container">
+  <h3>SAVE CREDENTIALS</h3>
+
+  <div class="status" id="status"></div>
+
+  <button id="yesBtn">YES (SAVE TO CLOUD)</button>
+  <button id="noBtn">NO (DISCARD)</button>
+
+  <div class="status" id="authStatus"></div>
+
+  <div id="registerSection">
+    <div class="section-title">REGISTRATION (REQUIRED)</div>
+
+    <div class="status" id="registerStatus"></div>
+
+    <label>Register Username (optional)</label>
+    <input id="regUsername" placeholder="username">
+
+    <label>Register Email (optional)</label>
+    <input id="regEmail" placeholder="email">
+
+    <label>Register Master Password</label>
+    <input id="regMasterPassword" type="password" placeholder="master password">
+
+    <label>Safety Question</label>
+    <input id="recoveryQuestion" placeholder="safety question">
+
+    <label>Safety Answer</label>
+    <input id="recoveryAnswer" type="password" placeholder="safety answer">
+
+    <button id="registerBtn">REGISTER</button>
+  </div>
+
+  <div id="loginSection">
+    <div class="section-title">LOGIN (UNLOCKS AFTER REGISTRATION)</div>
+
+    <label>Username / Email</label>
+    <input id="identifier" placeholder="username or email">
+
+    <label>Master Password</label>
+    <input id="masterPassword" type="password" placeholder="master password">
+
+    <button id="loginBtn">LOGIN</button>
+  </div>
+</div>
+
 </body>
 </html>

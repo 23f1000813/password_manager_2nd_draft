@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+cpu/.env
+cpu/.env.*
+!cpu/.env.example
+node_modules/
+
+cpu_py/.env
+cpu_py/.env.*
+!cpu_py/.env.example
+
+__pycache__/
+*.pyc
+.venv/
+venv/

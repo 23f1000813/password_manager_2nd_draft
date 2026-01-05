@@ -2,32 +2,42 @@
   "manifest_version": 2,
   "name": "Secure Password Manager",
   "version": "0.1.0",
-  "description": "Zero-plaintext Firefox password manager",
+  "description": "Zero-plaintext Firefox password manager (demo mode enabled)",
+
   "permissions": [
-    "storage",
     "tabs",
-    "activeTab"
+    "activeTab",
+    "https://*/*"
   ],
+
   "background": {
     "scripts": [
+      "background/demo-log.js",
       "crypto/crypto.js",
       "background/background.js"
     ]
   },
+
   "browser_action": {
-    "default_popup": "popup/popup.html"
+    "default_popup": "popup/popup.html",
+    "default_title": "Secure Password Manager"
   },
+
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content/content.js"]
+      "js": ["content/content.js"],
+      "run_at": "document_idle"
     }
   ],
+
   "browser_specific_settings": {
     "gecko": {
-      "id": "password-manager@secure.local"
+      "id": "password-manager@secure.local",
+      "strict_min_version": "78.0"
     }
   },
+
   "icons": {
     "64": "icons/icon-64.png"
   }
