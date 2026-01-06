@@ -88,6 +88,20 @@ function requireHex(s, maxLen) {
   return /^[0-9a-f]+$/i.test(s);
 }
 
+function sanitizeSsoCode(s) {
+  if (typeof s !== "string") return "";
+  return s.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 32);
+}
+
+function randomSsoCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let out = "";
+  for (let i = 0; i < 8; i++) {
+    out += alphabet[crypto.randomInt(0, alphabet.length)];
+  }
+  return out;
+}
+
 async function main() {
   const client = new MongoClient(MONGODB_URI);
   await client.connect();
@@ -97,6 +111,7 @@ async function main() {
   const sessions = db.collection("sessions");
   const vault = db.collection("vault_entries");
   const recovery = db.collection("recovery");
+  const ssoCodes = db.collection("sso_codes");
 
   await users.createIndex({ username: 1 }, { unique: true, sparse: true });
   await users.createIndex({ email: 1 }, { unique: true, sparse: true });
@@ -105,6 +120,9 @@ async function main() {
   await sessions.createIndex({ user_id: 1 });
   await vault.createIndex({ user_id: 1, url_origin: 1 });
   await recovery.createIndex({ identifier: 1 }, { unique: true });
+
+  await ssoCodes.createIndex({ code_hash: 1 }, { unique: true });
+  await ssoCodes.createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 });
 
   async function resolveSession(req) {
     const token = getAuthToken(req);
@@ -267,6 +285,91 @@ async function main() {
         }
         await sessions.deleteOne({ token_hash: sess.token_hash });
         json(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/sso/issue") {
+        const sess = await resolveSession(req);
+        if (!sess) {
+          json(res, 401, { ok: false, error: "UNAUTHORIZED" });
+          return;
+        }
+
+        const expiresInSec = 300;
+        const expires_at = new Date(Date.now() + expiresInSec * 1000);
+        let code = "";
+
+        for (let attempt = 0; attempt < 5; attempt++) {
+          code = randomSsoCode();
+          const code_hash = sha256Hex(code);
+          try {
+            await ssoCodes.insertOne({
+              code_hash,
+              user_id: sess.user_id,
+              created_at: new Date(),
+              expires_at,
+              used_at: null
+            });
+            break;
+          } catch (e) {
+            if (String(e.code) !== "11000") throw e;
+            code = "";
+          }
+        }
+
+        if (!code) {
+          json(res, 500, { ok: false, error: "SSO_CODE_GENERATION_FAILED" });
+          return;
+        }
+
+        json(res, 200, { ok: true, code, expires_in: expiresInSec });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/sso/exchange") {
+        const body = await readJson(req);
+        const code = sanitizeSsoCode(body.code);
+        if (!code) {
+          json(res, 400, { ok: false, error: "SSO_CODE_REQUIRED" });
+          return;
+        }
+
+        const now = new Date();
+        const code_hash = sha256Hex(code);
+
+        const upd = await ssoCodes.findOneAndUpdate(
+          { code_hash, used_at: null, expires_at: { $gt: now } },
+          { $set: { used_at: now } },
+          { returnDocument: "after" }
+        );
+
+        const doc = upd && upd.value ? upd.value : null;
+        if (!doc) {
+          const any = await ssoCodes.findOne({ code_hash });
+          if (!any) {
+            json(res, 404, { ok: false, error: "SSO_CODE_NOT_FOUND" });
+            return;
+          }
+          if (any.used_at) {
+            json(res, 409, { ok: false, error: "SSO_CODE_ALREADY_USED" });
+            return;
+          }
+          json(res, 401, { ok: false, error: "SSO_CODE_EXPIRED" });
+          return;
+        }
+
+        const token = randomHex(32);
+        const token_hash = sha256Hex(token);
+        const ua = String(req.headers["user-agent"] || "").slice(0, 512);
+
+        await sessions.insertOne({
+          token_hash,
+          user_id: doc.user_id,
+          user_agent: ua,
+          created_at: new Date()
+        });
+
+        json(res, 200, { ok: true, token, user_id: doc.user_id });
         return;
       }
 

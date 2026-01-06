@@ -7,6 +7,7 @@
   "permissions": [
     "tabs",
     "activeTab",
+    "storage",
     "https://*/*"
   ],
 
@@ -20,7 +21,13 @@
 
   "browser_action": {
     "default_popup": "popup/popup.html",
-    "default_title": "Secure Password Manager"
+    "default_title": "Secure Password Manager",
+    "default_icon": {
+      "48": "icons/icon-64.png",
+      "64": "icons/icon-64.png",
+      "96": "icons/icon-64.png",
+      "128": "icons/icon-64.png"
+    }
   },
 
   "content_scripts": [
@@ -39,6 +46,9 @@
   },
 
   "icons": {
-    "64": "icons/icon-64.png"
+    "48": "icons/icon-64.png",
+    "64": "icons/icon-64.png",
+    "96": "icons/icon-64.png",
+    "128": "icons/icon-64.png"
   }
 }

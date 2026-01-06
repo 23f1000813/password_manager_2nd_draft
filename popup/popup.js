@@ -8,15 +8,13 @@ function setLoginUnlocked(unlocked) {
   registrationUnlockedLogin = Boolean(unlocked);
   const loginSection = document.getElementById("loginSection");
   const loginBtn = document.getElementById("loginBtn");
-  const identifier = document.getElementById("identifier");
-  const masterPassword = document.getElementById("masterPassword");
+  const ssoCode = document.getElementById("ssoCode");
 
-  if (!loginSection || !loginBtn || !identifier || !masterPassword) return;
+  if (!loginSection || !loginBtn || !ssoCode) return;
 
   loginSection.style.display = registrationUnlockedLogin ? "block" : "none";
   loginBtn.disabled = !registrationUnlockedLogin;
-  identifier.disabled = !registrationUnlockedLogin;
-  masterPassword.disabled = !registrationUnlockedLogin;
+  ssoCode.disabled = !registrationUnlockedLogin;
 }
 
 function applyRegistrationDraft(draft) {
@@ -142,16 +140,14 @@ function initLoginSection() {
       return;
     }
 
-    const identifier = document.getElementById("identifier").value.trim();
-    const masterPassword = document.getElementById("masterPassword").value;
+    const code = document.getElementById("ssoCode").value.trim();
 
     const resp = await browser.runtime.sendMessage({
-      type: "POPUP_LOGIN",
-      identifier,
-      masterPassword
+      type: "POPUP_SSO_EXCHANGE",
+      code
     });
 
-    document.getElementById("masterPassword").value = "";
+    document.getElementById("ssoCode").value = "";
 
     if (!resp || !resp.ok) {
       alert(resp && resp.error ? resp.error : "LOGIN_FAILED");
@@ -184,8 +180,6 @@ function initRegistrationSection() {
     const registerStatus = document.getElementById("registerStatus");
     if (resp && resp.ok) {
       registerStatus.innerHTML = `<div class="row success">✔ Registered: ${resp.user_id}</div>`;
-      const identifier = username || email;
-      if (identifier) document.getElementById("identifier").value = identifier;
       document.getElementById("regUsername").value = "";
       document.getElementById("regEmail").value = "";
       document.getElementById("recoveryQuestion").value = "";
@@ -195,8 +189,6 @@ function initRegistrationSection() {
       registerStatus.innerHTML = `<div class="row pending">● ${err}</div>`;
 
       if (err === "USER_EXISTS") {
-        const identifier = username || email;
-        if (identifier) document.getElementById("identifier").value = identifier;
         setLoginUnlocked(true);
       }
     }
@@ -218,7 +210,7 @@ function initMessageListeners() {
     if (msg.type === "VAULT_SAVE_SUCCESS") {
       const status = document.getElementById("status");
       status.innerHTML += `
-        <div class="row success">✔ Saved to cloud vault</div>
+        <div class="row success">✔ Saved locally</div>
       `;
     }
   });

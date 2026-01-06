@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "dotenv": "^16.4.5",
-    "mongodb": "^6.3.0"
+    "mongodb": "^6.3.0",
+    "password-manager": "file:.."
   }
 }

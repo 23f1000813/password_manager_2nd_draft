@@ -15,7 +15,7 @@
 
   <div class="status" id="status"></div>
 
-  <button id="yesBtn">YES (SAVE TO CLOUD)</button>
+  <button id="yesBtn">YES (SAVE LOCALLY)</button>
   <button id="noBtn">NO (DISCARD)</button>
 
   <div class="status" id="authStatus"></div>
@@ -44,15 +44,12 @@
   </div>
 
   <div id="loginSection">
-    <div class="section-title">LOGIN (UNLOCKS AFTER REGISTRATION)</div>
+    <div class="section-title">SSO UNLOCK (LOGIN ON WEBSITE)</div>
 
-    <label>Username / Email</label>
-    <input id="identifier" placeholder="username or email">
+    <label>SSO Code</label>
+    <input id="ssoCode" placeholder="8-char code">
 
-    <label>Master Password</label>
-    <input id="masterPassword" type="password" placeholder="master password">
-
-    <button id="loginBtn">LOGIN</button>
+    <button id="loginBtn">UNLOCK</button>
   </div>
 </div>
 
