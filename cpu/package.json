@@ -10,6 +10,7 @@
   "dependencies": {
     "dotenv": "^16.4.5",
     "mongodb": "^6.3.0",
+    "nodemailer": "^6.9.8",
     "password-manager": "file:.."
   }
 }

@@ -70,8 +70,13 @@ async function onLogin() {
     const token = loginResp.token;
 
     const sso = await api(cpuBaseUrl, "/v1/sso/issue", "POST", null, token);
-    setCode(sso.code);
-    setStatus("SSO code issued.");
+    if (sso && sso.code) {
+      setCode(sso.code);
+      setStatus("SSO code issued.");
+    } else {
+      setCode("—");
+      setStatus("SSO code sent to your email inbox.");
+    }
   } catch (e) {
     setStatus(e && e.message ? e.message : "LOGIN_FAILED");
   } finally {

@@ -13,26 +13,45 @@
 <div class="container">
   <h3>SAVE CREDENTIALS</h3>
 
+  <div class="status" id="guide">
+    <div class="row">1) Register in extension</div>
+    <div class="row">2) Login once in extension (this device remembers you)</div>
+    <div class="row">3) Save captured credentials (local, optional cloud hash)</div>
+  </div>
+
   <div class="status" id="status"></div>
+
+  <label>
+    <input id="cloudSaveToggle" type="checkbox">
+    Also save hashed copy to cloud
+  </label>
 
   <button id="yesBtn">YES (SAVE LOCALLY)</button>
   <button id="noBtn">NO (DISCARD)</button>
 
   <div class="status" id="authStatus"></div>
 
+  <div class="status" id="detailStatus"></div>
+
   <div id="registerSection">
     <div class="section-title">REGISTRATION (REQUIRED)</div>
 
     <div class="status" id="registerStatus"></div>
 
-    <label>Register Username (optional)</label>
+    <label>Register Username</label>
     <input id="regUsername" placeholder="username">
 
-    <label>Register Email (optional)</label>
+    <label>Register Email</label>
     <input id="regEmail" placeholder="email">
+
+    <label>Confirm Email</label>
+    <input id="regEmail2" placeholder="confirm email">
 
     <label>Register Master Password</label>
     <input id="regMasterPassword" type="password" placeholder="master password">
+
+    <label>Confirm Master Password</label>
+    <input id="regMasterPassword2" type="password" placeholder="confirm master password">
 
     <label>Safety Question</label>
     <input id="recoveryQuestion" placeholder="safety question">
@@ -44,12 +63,74 @@
   </div>
 
   <div id="loginSection">
-    <div class="section-title">SSO UNLOCK (LOGIN ON WEBSITE)</div>
+    <div class="section-title">UNLOCK (THIS DEVICE)</div>
+
+    <label>Username or Email</label>
+    <input id="identifier" placeholder="username or email">
+
+    <label>Master Password</label>
+    <input id="masterPassword" type="password" placeholder="master password">
+
+    <button id="loginBtn">UNLOCK</button>
+    <button id="logoutBtn">LOCK</button>
+
+    <div class="section-title" style="margin-top:10px">UNLOCK VIA SSO CODE</div>
 
     <label>SSO Code</label>
     <input id="ssoCode" placeholder="8-char code">
 
-    <button id="loginBtn">UNLOCK</button>
+    <button id="ssoUnlockBtn">UNLOCK WITH CODE</button>
+  </div>
+
+  <div id="recoverySection">
+    <div class="section-title">RECOVER ACCOUNT (EMAIL + SAFETY ANSWER)</div>
+
+    <div class="status" id="recoveryStatus"></div>
+
+    <label>Username or Email</label>
+    <input id="recoveryIdentifier" placeholder="username or email">
+
+    <label>Registered Email</label>
+    <input id="recoveryEmail" placeholder="email used at registration">
+
+    <button id="recoveryStartBtn">GET SAFETY QUESTION</button>
+
+    <div class="status" id="recoveryQuestionDisplay"></div>
+
+    <label>Safety Answer</label>
+    <input id="recoveryAnswerInput" type="password" placeholder="safety answer">
+
+    <label>New Master Password</label>
+    <input id="recoveryNewPassword" type="password" placeholder="new master password">
+
+    <label>Confirm New Master Password</label>
+    <input id="recoveryNewPassword2" type="password" placeholder="confirm new master password">
+
+    <button id="recoveryResetBtn">RESET PASSWORD</button>
+  </div>
+
+  <div id="vaultSection">
+    <div class="section-title">LOCAL VAULT (THIS DEVICE)</div>
+
+    <button id="vaultRefreshBtn">REFRESH VAULT LIST</button>
+    <div class="status" id="vaultStatus"></div>
+    <div id="vaultList"></div>
+  </div>
+
+  <div id="vaultHashSection">
+    <div class="section-title">LOCAL HASHED VAULT (THIS DEVICE)</div>
+
+    <button id="vaultHashRefreshBtn">REFRESH HASHED LIST</button>
+    <div class="status" id="vaultHashStatus"></div>
+    <div id="vaultHashList"></div>
+  </div>
+
+  <div id="cloudVaultSection">
+    <div class="section-title">CLOUD HASHED VAULT (ACCOUNT)</div>
+
+    <button id="cloudVaultRefreshBtn">REFRESH CLOUD LIST</button>
+    <div class="status" id="cloudVaultStatus"></div>
+    <div id="cloudVaultList"></div>
   </div>
 </div>
 

@@ -2,10 +2,37 @@ const http = require("http");
 const crypto = require("crypto");
 require("dotenv").config();
 const { MongoClient } = require("mongodb");
+const nodemailer = require("nodemailer");
 
 const PORT = Number(process.env.PORT || 8080);
 const MONGODB_URI = process.env.MONGODB_URI;
 const DB_NAME = process.env.DB_NAME || "password_manager";
+const PUBLIC_BASE_URL = String(process.env.PUBLIC_BASE_URL || `http://localhost:${PORT}`).replace(/\/+$/, "");
+const SSO_RETURN_CODE = String(process.env.SSO_RETURN_CODE || "false").toLowerCase() === "true";
+const SSO_DELIVERY_MODE = String(process.env.SSO_DELIVERY_MODE || "response").trim().toLowerCase();
+
+const SMTP_HOST = process.env.SMTP_HOST;
+const SMTP_PORT = Number(process.env.SMTP_PORT || 587);
+const SMTP_SECURE = String(process.env.SMTP_SECURE || "false").toLowerCase() === "true";
+const SMTP_USER = process.env.SMTP_USER;
+const SMTP_PASS = process.env.SMTP_PASS;
+const EMAIL_FROM = process.env.EMAIL_FROM;
+
+const mailer = SMTP_HOST && EMAIL_FROM ? nodemailer.createTransport({
+  host: SMTP_HOST,
+  port: SMTP_PORT,
+  secure: SMTP_SECURE,
+  auth: SMTP_USER && SMTP_PASS ? { user: SMTP_USER, pass: SMTP_PASS } : undefined
+}) : null;
+
+async function sendEmail(to, subject, text) {
+  if (!mailer) {
+    const e = new Error("EMAIL_NOT_CONFIGURED");
+    e.status = 500;
+    throw e;
+  }
+  await mailer.sendMail({ from: EMAIL_FROM, to, subject, text });
+}
 
 if (!MONGODB_URI) {
   throw new Error("Missing MONGODB_URI env var");
@@ -102,6 +129,14 @@ function randomSsoCode() {
   return out;
 }
 
+function sanitizeEmail(s) {
+  if (typeof s !== "string") return "";
+  const v = s.trim().toLowerCase().slice(0, 254);
+  if (!v) return "";
+  if (!/^\S+@\S+\.\S+$/.test(v)) return "";
+  return v;
+}
+
 async function main() {
   const client = new MongoClient(MONGODB_URI);
   await client.connect();
@@ -118,6 +153,7 @@ async function main() {
   await users.createIndex({ user_id: 1 }, { unique: true });
   await sessions.createIndex({ token_hash: 1 }, { unique: true });
   await sessions.createIndex({ user_id: 1 });
+  await sessions.createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 });
   await vault.createIndex({ user_id: 1, url_origin: 1 });
   await recovery.createIndex({ identifier: 1 }, { unique: true });
 
@@ -130,6 +166,11 @@ async function main() {
     const token_hash = sha256Hex(token);
     const sess = await sessions.findOne({ token_hash });
     if (!sess) return null;
+    const exp = sess.expires_at ? new Date(sess.expires_at) : null;
+    if (exp && !Number.isNaN(exp.getTime()) && exp.getTime() <= Date.now()) {
+      await sessions.deleteOne({ token_hash });
+      return null;
+    }
     return sess;
   }
 
@@ -153,11 +194,53 @@ async function main() {
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/v1/email/verify") {
+        const token = String(url.searchParams.get("token") || "").trim();
+        if (!token) {
+          res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end("Missing token");
+          return;
+        }
+
+        const token_hash = sha256Hex(token);
+        const user = await users.findOne({ email_verification_token_hash: token_hash });
+        if (!user) {
+          res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end("Invalid token");
+          return;
+        }
+
+        if (user.email_verified) {
+          res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end("Email already verified");
+          return;
+        }
+
+        const exp = user.email_verification_expires_at ? new Date(user.email_verification_expires_at) : null;
+        if (!exp || Number.isNaN(exp.getTime()) || exp.getTime() < Date.now()) {
+          res.writeHead(401, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end("Verification token expired");
+          return;
+        }
+
+        await users.updateOne(
+          { user_id: user.user_id },
+          {
+            $set: { email_verified: true, email_verified_at: new Date() },
+            $unset: { email_verification_token_hash: "", email_verification_expires_at: "" }
+          }
+        );
+
+        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Email verified. You can return to the app.");
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/v1/auth/register") {
         const body = await readJson(req);
 
         const username = sanitizeIdentifier(body.username);
-        const email = sanitizeIdentifier(body.email);
+        const email = sanitizeEmail(body.email);
         const identifier = username || email;
 
         if (!identifier) {
@@ -188,10 +271,18 @@ async function main() {
 
         const user_id = `uid_${randomHex(16)}`;
 
+        const verify_token = email ? randomHex(32) : null;
+        const verify_token_hash = verify_token ? sha256Hex(verify_token) : null;
+        const verify_expires_at = verify_token ? new Date(Date.now() + 24 * 60 * 60 * 1000) : null;
+
         const doc = {
           user_id,
           username: username || null,
           email: email || null,
+          email_verified: email ? false : null,
+          email_verified_at: null,
+          email_verification_token_hash: verify_token_hash,
+          email_verification_expires_at: verify_expires_at,
           password_salt,
           password_hash,
           recovery_question,
@@ -211,7 +302,21 @@ async function main() {
           throw e;
         }
 
-        json(res, 201, { ok: true, user_id });
+        if (email && verify_token) {
+          const link = `${PUBLIC_BASE_URL}/v1/email/verify?token=${encodeURIComponent(verify_token)}`;
+          try {
+            await sendEmail(
+              email,
+              "Verify your email",
+              `Verify your email by opening this link: ${link}`
+            );
+          } catch (e) {
+            json(res, 500, { ok: false, error: "EMAIL_NOT_CONFIGURED" });
+            return;
+          }
+        }
+
+        json(res, 201, { ok: true, user_id, email_verification_required: Boolean(email) });
         return;
       }
 
@@ -264,11 +369,14 @@ async function main() {
         const token_hash = sha256Hex(token);
         const ua = String(req.headers["user-agent"] || "").slice(0, 512);
 
+        const expires_at = new Date(Date.now() + 6 * 60 * 60 * 1000);
+
         await sessions.insertOne({
           token_hash,
           user_id: user.user_id,
           user_agent: ua,
-          created_at: new Date()
+          created_at: new Date(),
+          expires_at
         });
 
         await users.updateOne({ user_id: user.user_id }, { $set: { login_timestamp: new Date() } });
@@ -292,6 +400,12 @@ async function main() {
         const sess = await resolveSession(req);
         if (!sess) {
           json(res, 401, { ok: false, error: "UNAUTHORIZED" });
+          return;
+        }
+
+        const user = await users.findOne({ user_id: sess.user_id });
+        if (!user) {
+          json(res, 404, { ok: false, error: "USER_NOT_FOUND" });
           return;
         }
 
@@ -322,7 +436,30 @@ async function main() {
           return;
         }
 
-        json(res, 200, { ok: true, code, expires_in: expiresInSec });
+        if (SSO_DELIVERY_MODE === "email") {
+          if (!user.email) {
+            json(res, 400, { ok: false, error: "EMAIL_REQUIRED" });
+            return;
+          }
+          if (!user.email_verified) {
+            json(res, 403, { ok: false, error: "EMAIL_NOT_VERIFIED" });
+            return;
+          }
+          try {
+            await sendEmail(
+              user.email,
+              "Your SSO code",
+              `Your SSO code is: ${code} (expires in ${expiresInSec} seconds)`
+            );
+          } catch (e) {
+            json(res, 500, { ok: false, error: "EMAIL_NOT_CONFIGURED" });
+            return;
+          }
+          json(res, 200, { ok: true, expires_in: expiresInSec, delivered: "email", code: SSO_RETURN_CODE ? code : undefined });
+          return;
+        }
+
+        json(res, 200, { ok: true, expires_in: expiresInSec, delivered: "response", code });
         return;
       }
 
@@ -362,11 +499,14 @@ async function main() {
         const token_hash = sha256Hex(token);
         const ua = String(req.headers["user-agent"] || "").slice(0, 512);
 
+        const expires_at = new Date(Date.now() + 6 * 60 * 60 * 1000);
+
         await sessions.insertOne({
           token_hash,
           user_id: doc.user_id,
           user_agent: ua,
-          created_at: new Date()
+          created_at: new Date(),
+          expires_at
         });
 
         json(res, 200, { ok: true, token, user_id: doc.user_id });
@@ -376,9 +516,15 @@ async function main() {
       if (req.method === "POST" && url.pathname === "/v1/recovery/start") {
         const body = await readJson(req);
         const identifier = sanitizeIdentifier(body.identifier);
+        const email = sanitizeEmail(body.email);
 
         if (!identifier) {
           json(res, 400, { ok: false, error: "IDENTIFIER_REQUIRED" });
+          return;
+        }
+
+        if (!email) {
+          json(res, 400, { ok: false, error: "EMAIL_REQUIRED" });
           return;
         }
 
@@ -388,8 +534,19 @@ async function main() {
           return;
         }
 
+        if (!user.email) {
+          json(res, 400, { ok: false, error: "EMAIL_NOT_SET" });
+          return;
+        }
+
+        if (sanitizeEmail(user.email) !== email) {
+          json(res, 403, { ok: false, error: "EMAIL_MISMATCH" });
+          return;
+        }
+
         const rec = {
           identifier,
+          email,
           recovery_question: user.recovery_question,
           recovery_answer_salt: user.recovery_answer_salt,
           updated_at: new Date()
@@ -407,10 +564,16 @@ async function main() {
       if (req.method === "POST" && url.pathname === "/v1/recovery/verify") {
         const body = await readJson(req);
         const identifier = sanitizeIdentifier(body.identifier);
+        const email = sanitizeEmail(body.email);
         const recovery_answer_hash = String(body.recovery_answer_hash || "");
 
         if (!identifier) {
           json(res, 400, { ok: false, error: "IDENTIFIER_REQUIRED" });
+          return;
+        }
+
+        if (!email) {
+          json(res, 400, { ok: false, error: "EMAIL_REQUIRED" });
           return;
         }
 
@@ -425,6 +588,16 @@ async function main() {
           return;
         }
 
+        if (!user.email) {
+          json(res, 400, { ok: false, error: "EMAIL_NOT_SET" });
+          return;
+        }
+
+        if (sanitizeEmail(user.email) !== email) {
+          json(res, 403, { ok: false, error: "EMAIL_MISMATCH" });
+          return;
+        }
+
         if (user.recovery_answer_hash !== recovery_answer_hash) {
           json(res, 401, { ok: false, error: "INVALID_RECOVERY_ANSWER" });
           return;
@@ -434,7 +607,7 @@ async function main() {
         const reset_token_hash = sha256Hex(reset_token);
         await recovery.updateOne(
           { identifier },
-          { $set: { reset_token_hash, reset_created_at: new Date() } },
+          { $set: { reset_token_hash, reset_created_at: new Date(), email } },
           { upsert: true }
         );
 
@@ -471,6 +644,11 @@ async function main() {
           return;
         }
 
+        if (!user.email || !rec.email || sanitizeEmail(user.email) !== sanitizeEmail(rec.email)) {
+          json(res, 403, { ok: false, error: "EMAIL_MISMATCH" });
+          return;
+        }
+
         await users.updateOne(
           { user_id: user.user_id },
           { $set: { password_salt: new_password_salt, password_hash: new_password_hash } }
@@ -494,6 +672,9 @@ async function main() {
         const entry_username = sanitizeUserField(body.username);
         const password_salt = String(body.password_salt || "");
         const password_hash = String(body.password_hash || "");
+        const enc_payload_iv_b64 = String(body.enc_payload_iv_b64 || "");
+        const enc_payload_ct_b64 = String(body.enc_payload_ct_b64 || "");
+        const timestamp_hash = String(body.timestamp_hash || "");
 
         if (!url_origin) {
           json(res, 400, { ok: false, error: "INVALID_URL" });
@@ -505,8 +686,23 @@ async function main() {
           return;
         }
 
-        if (!requireHex(password_salt, 128) || !requireHex(password_hash, 128)) {
+        const hasPlain = Boolean(password_salt || password_hash);
+        const hasEnc = Boolean(enc_payload_iv_b64 && enc_payload_ct_b64);
+
+        if (!hasPlain && !hasEnc) {
           json(res, 400, { ok: false, error: "INVALID_PASSWORD_HASH" });
+          return;
+        }
+
+        if (!hasEnc) {
+          if (!requireHex(password_salt, 128) || !requireHex(password_hash, 128)) {
+            json(res, 400, { ok: false, error: "INVALID_PASSWORD_HASH" });
+            return;
+          }
+        }
+
+        if (timestamp_hash && !requireHex(timestamp_hash, 128)) {
+          json(res, 400, { ok: false, error: "INVALID_TIMESTAMP_HASH" });
           return;
         }
 
@@ -519,8 +715,11 @@ async function main() {
               user_id: sess.user_id,
               url_origin,
               username: entry_username,
-              password_salt,
-              password_hash,
+              password_salt: hasEnc ? null : password_salt,
+              password_hash: hasEnc ? null : password_hash,
+              enc_payload_iv_b64: hasEnc ? enc_payload_iv_b64 : null,
+              enc_payload_ct_b64: hasEnc ? enc_payload_ct_b64 : null,
+              timestamp_hash: timestamp_hash || null,
               user_agent: ua,
               updated_at: new Date()
             },
@@ -530,6 +729,24 @@ async function main() {
         );
 
         json(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/vault/list") {
+        const sess = await resolveSession(req);
+        if (!sess) {
+          json(res, 401, { ok: false, error: "UNAUTHORIZED" });
+          return;
+        }
+
+        const items = await vault
+          .find({ user_id: sess.user_id })
+          .project({ _id: 0, url_origin: 1, username: 1, enc_payload_iv_b64: 1, enc_payload_ct_b64: 1, timestamp_hash: 1, created_at: 1, updated_at: 1 })
+          .sort({ updated_at: -1 })
+          .limit(100)
+          .toArray();
+
+        json(res, 200, { ok: true, items });
         return;
       }
 

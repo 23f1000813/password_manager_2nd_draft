@@ -26,15 +26,16 @@ label {
   opacity: 0.8;
 }
 
-input {
-  width: 100%;
+input:not([type="checkbox"]) {
+  width: 85%;
   padding: 12px;
-  margin: 8px 0 16px;
+  margin: 8px auto 16px;
   background: #0b0b0b;
   border: 1.5px solid #b30000;
   color: white;
   border-radius: 8px;
   font-size: 14px;
+  display: block;
 }
 
 button {
@@ -93,4 +94,29 @@ button:hover {
   letter-spacing: 2px;
   opacity: 0.9;
   text-align: center;
+}
+
+#vaultList {
+  margin-top: 10px;
+}
+
+#vaultHashList {
+  margin-top: 10px;
+}
+
+#cloudVaultList {
+  margin-top: 10px;
+}
+
+.vault-item {
+  border: 1px solid #2a2a2a;
+  background: #0b0b0b;
+  border-radius: 10px;
+  padding: 10px;
+  margin-top: 10px;
+}
+
+.muted {
+  opacity: 0.8;
+  font-size: 12px;
 }
